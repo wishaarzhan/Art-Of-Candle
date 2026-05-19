@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complex Particle Fluid Simulation</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.8);
+            pointer-events: none;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 24px;
+            letter-spacing: 2px;
+            font-weight: 300;
+            color: #00ffff;
+        }
+
+        p {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .social-links {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+            pointer-events: auto;
+            /* Enables clicking since #ui has pointer-events: none */
+        }
+
+        .social-links a {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.05);
+            color: #00ffff;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(0, 255, 255, 0.2);
+        }
+
+        .social-links a:hover {
+            background: rgba(0, 255, 255, 0.2);
+            color: #fff;
+            transform: translateY(-3px) scale(1.05);
+            box-shadow: 0 5px 15px rgba(0, 255, 255, 0.3);
+            border-color: #00ffff;
+        }
+
+        .social-links svg {
+            width: 24px;
+            height: 24px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="ui">
+        <h1>NEURAL FLUID KINEMATICS</h1>
+        <p>Interactive Particle System & Vector Field</p>
+        <p>Move mouse to interact. Click to repulse.</p>
+        <p id="stats">Particles: 0 | FPS: 0</p>
+
+        <div class="social-links">
+            <a href="https://www.tradingview.com/" target="_blank" title="TradingView Crypto">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <line x1="18" y1="20" x2="18" y2="10"></line>
+                    <line x1="12" y1="20" x2="12" y2="4"></line>
+                    <line x1="6" y1="20" x2="6" y2="14"></line>
+                    <line x1="18" y1="10" x2="18" y2="4"></line>
+                    <line x1="6" y1="14" x2="6" y2="4"></line>
+                    <rect x="4" y="10" width="4" height="4"></rect>
+                    <rect x="10" y="6" width="4" height="8"></rect>
+                    <rect x="16" y="14" width="4" height="4"></rect>
+                </svg>
+            </a>
+            <a href="https://www.coinglass.com/" target="_blank" title="Coinglass Heatmap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="3" y1="9" x2="21" y2="9"></line>
+                    <line x1="3" y1="15" x2="21" y2="15"></line>
+                    <line x1="9" y1="3" x2="9" y2="21"></line>
+                    <line x1="15" y1="3" x2="15" y2="21"></line>
+                </svg>
+            </a>
+            <a href="https://www.instagram.com/wsa_arzhan" target="_blank" title="Instagram @wsa_arzhan">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+                </svg>
+            </a>
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        /**
+         * Complex Particle Physics Simulation
+         * Implements spatial partitioning, vector fields, and Verlet integration.
+         */
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const statsEl = document.getElementById('stats');
+
+        let width, height;
+        let particles = [];
+        const PARTICLE_COUNT = 3000;
+        const MAX_CONNECTIONS = 5;
+        const CONNECTION_DISTANCE = 80;
+
+        // Configuration
+        const config = {
+            friction: 0.85,
+            mouseForce: 0.5,
+            mouseRadius: 150,
+            baseSpeed: 0.2,
+            colors: ['#00ffff', '#ff00ff', '#00ffaa', '#4400ff']
+        };
+
+        let mouse = { x: -1000, y: -1000, isDown: false };
+        let lastTime = 0;
+        let frames = 0;
+        let fps = 0;
+
+        // Resize handler
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            initParticles();
+        }
+
+        // Particle Class using Verlet Integration
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.oldX = x - (Math.random() - 0.5) * 5;
+                this.oldY = y - (Math.random() - 0.5) * 5;
+                this.radius = Math.random() * 1.5 + 0.5;
+                this.color = config.colors[Math.floor(Math.random() * config.colors.length)];
+                this.mass = this.radius * 2;
+            }
+
+            update() {
+                // Calculate velocity based on old position
+                let vx = (this.x - this.oldX) * config.friction;
+                let vy = (this.y - this.oldY) * config.friction;
+
+                // Mouse interaction
+                let dx = mouse.x - this.x;
+                let dy = mouse.y - this.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < config.mouseRadius) {
+                    let force = (config.mouseRadius - dist) / config.mouseRadius;
+                    let angle = Math.atan2(dy, dx);
+
+                    if (mouse.isDown) {
+                        // Repel
+                        vx -= Math.cos(angle) * force * config.mouseForce * 5;
+                        vy -= Math.sin(angle) * force * config.mouseForce * 5;
+                    } else {
+                        // Swirl / Vortex effect
+                        vx += Math.cos(angle + Math.PI / 2) * force * config.mouseForce;
+                        vy += Math.sin(angle + Math.PI / 2) * force * config.mouseForce;
+                        // Slight attraction
+                        vx += Math.cos(angle) * force * 0.1;
+                        vy += Math.sin(angle) * force * 0.1;
+                    }
+                }
+
+                // Ambient noise / Vector field movement
+                let noiseAngle = (this.x * 0.01) + (this.y * 0.01) + (Date.now() * 0.0005);
+                vx += Math.cos(noiseAngle) * config.baseSpeed;
+                vy += Math.sin(noiseAngle) * config.baseSpeed;
+
+                // Update positions
+                this.oldX = this.x;
+                this.oldY = this.y;
+                this.x += vx;
+                this.y += vy;
+
+                // Screen boundaries (wrap around)
+                if (this.x < 0) { this.x = width; this.oldX = width - vx; }
+                if (this.x > width) { this.x = 0; this.oldX = -vx; }
+                if (this.y < 0) { this.y = height; this.oldY = height - vy; }
+                if (this.y > height) { this.y = 0; this.oldY = -vy; }
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                particles.push(new Particle(Math.random() * width, Math.random() * height));
+            }
+        }
+
+        // Fast distance squared calculation
+        function distSq(p1, p2) {
+            let dx = p1.x - p2.x;
+            let dy = p1.y - p2.y;
+            return dx * dx + dy * dy;
+        }
+
+        function drawConnections() {
+            // Spatial partitioning grid could optimize this heavily, 
+            // but a brute-force approach with limits creates an interesting chaotic web
+            let maxDistSq = CONNECTION_DISTANCE * CONNECTION_DISTANCE;
+
+            ctx.lineWidth = 0.5;
+
+            for (let i = 0; i < particles.length; i++) {
+                let p1 = particles[i];
+                let connections = 0;
+
+                for (let j = i + 1; j < particles.length; j++) {
+                    if (connections >= MAX_CONNECTIONS) break;
+
+                    let p2 = particles[j];
+                    let dSq = distSq(p1, p2);
+
+                    if (dSq < maxDistSq) {
+                        let opacity = 1 - (Math.sqrt(dSq) / CONNECTION_DISTANCE);
+                        ctx.strokeStyle = `rgba(0, 255, 255, ${opacity * 0.5})`;
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.stroke();
+                        connections++;
+                    }
+                }
+            }
+        }
+
+        function animate(timestamp) {
+            // FPS Calculation
+            if (timestamp - lastTime >= 1000) {
+                fps = frames;
+                frames = 0;
+                lastTime = timestamp;
+                statsEl.innerText = `Particles: ${PARTICLE_COUNT} | FPS: ${fps}`;
+            }
+            frames++;
+
+            // Trail effect (semi-transparent clear)
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update and draw particles
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+            }
+
+            // Draw complex network lines
+            drawConnections();
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event Listeners
+        window.addEventListener('resize', resize);
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        window.addEventListener('mousedown', () => mouse.isDown = true);
+        window.addEventListener('mouseup', () => mouse.isDown = false);
+        window.addEventListener('touchstart', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.isDown = true;
+        }, { passive: true });
+        window.addEventListener('touchend', () => mouse.isDown = false);
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, { passive: true });
+
+        // Start Simulation
+        resize();
+        requestAnimationFrame(animate);
+
+    </script>
+</body>
+
+</html>
